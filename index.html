@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>memory-picture</title>
+		<style>
+			body {
+				font: 16px/1.5 system-ui, sans-serif;
+				margin: 0 auto;
+				max-width: 52rem;
+				padding: 2rem 1.5rem 4rem;
+			}
+			h1 {
+				font-size: 1.5rem;
+			}
+			h2 {
+				font-size: 1rem;
+				letter-spacing: 0.02em;
+				margin-top: 3rem;
+				text-transform: uppercase;
+			}
+			pre {
+				background: #f1f3f5;
+				border-radius: 0.5rem;
+				overflow-x: auto;
+				padding: 1rem;
+			}
+			@media (prefers-color-scheme: dark) {
+				body {
+					background: #16191c;
+					color: #f1f3f5;
+				}
+				pre {
+					background: #22262a;
+				}
+			}
+		</style>
+		<script type="module" src="./memory-picture.js"></script>
+	</head>
+	<body>
+		<h1>&lt;memory-picture&gt;</h1>
+		<p>Give it C code in <code>data-code</code> and it draws the memory the literals occupy.</p>
+
+		<h2>char* s = "Bonjour";</h2>
+		<pre>char* s = "Bonjour";</pre>
+		<memory-picture data-code='char* s = "Bonjour";'></memory-picture>
+
+		<h2>struct string { … }</h2>
+		<pre><code>struct string {
+     int length;
+     char* s;
+}
+
+struct string obj;
+obj.length = 3;
+obj.s = malloc(4);
+obj.s[0] = 'B';
+obj.s[1] = 'o';
+obj.s[2] = 'n';
+obj.s[3] = '\n';</code></pre>
+		<memory-picture
+			data-code="
+struct string {
+     int length;
+     char* s;
+}
+
+struct string obj;
+obj.length = 3;
+obj.s = malloc(4);
+obj.s[0] = 'B';
+obj.s[1] = 'o';
+obj.s[2] = 'n';
+obj.s[3] = '\n';"></memory-picture>
+
+		<h2>Several literals at once</h2>
+		<pre>char greeting[8] = &quot;salut&quot;;
+const char* who = &quot;monde&quot;;
+char nl = '\n';
+puts(&quot;done&quot;);</pre>
+		<memory-picture
+			data-code="char greeting[8] = &quot;salut&quot;;
+const char* who = &quot;monde&quot;;
+char nl = '\n';
+puts(&quot;done&quot;);"></memory-picture>
+	</body>
+</html>
