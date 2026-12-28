@@ -90,8 +90,10 @@ produces
 
 Memory is drawn as rows of typed blocks whose widths are proportional to their
 size: a `char` is a 1-byte block, an `int` a 4-byte block, and a pointer an
-8-byte block holding the address it points to. Pointers are drawn below their
-storage, connected to it by an arrow.
+8-byte block holding the address it points to. Each cell shows its memory
+address in light gray at the top, the value below it, and the variable name to
+the left of the row. Pointers are drawn below their storage, connected to it by
+an arrow.
 
 Arrays own contiguous storage of their element type and are **not** pointers:
 `int a[3]` is a row of three 4-byte int blocks, and `char s[8]` a row of eight
@@ -100,7 +102,8 @@ to a function call (`foo(a)`).
 
 Structs lay their fields out as consecutive blocks, so the second example above
 draws `obj` as a 4-byte `int` block holding `3` followed by an 8-byte pointer
-block whose arrow points up at the 4 char bytes written through `obj.s`.
+block whose arrow points up at the 4 char bytes written through `obj.s`. Field
+names (`.length`, `.s`) appear below their block whenever there is room.
 
 The component understands this subset of C: scalar, pointer, array and struct
 declarations; string and character literals (including `\n`, `\t`, `\0`, `\xhh`

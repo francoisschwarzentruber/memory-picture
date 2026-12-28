@@ -108,6 +108,7 @@ obj.s[3] = '\\n';`);
 		]);
 		assert.equal(obj.cells[0].value, 3);
 		assert.deepEqual(obj.cells[1].target, { id: chars.id, cellIndex: 0 });
+		assert.equal(chars.name, null);
 		assert.deepEqual(chars.cells.map((c) => c.value), [66, 111, 110, 10]);
 	});
 
@@ -328,7 +329,7 @@ describe("renderSVG", () => {
 	it("escapes xml-significant characters", () => {
 		const svg = renderSVG(parseCode('char* s = "<a&b>";'));
 		const glyphs = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((match) => match[1]);
-		assert.deepEqual(glyphs.slice(0, 6), ["&lt;", "a", "&amp;", "b", "&gt;", "\\0"]);
+		assert.deepEqual(glyphs.slice(0, 12), ["0x1000", "&lt;", "0x1001", "a", "0x1002", "&amp;", "0x1003", "b", "0x1004", "&gt;", "0x1005", "\\0"]);
 	});
 
 	it("marks the terminating NUL cell", () => {
@@ -350,7 +351,7 @@ describe("renderSVG", () => {
 		assert.equal((svg.match(/mp-arrow/g) ?? []).length, 0);
 		assert.equal((svg.match(/mp-cell--pointer/g) ?? []).length, 0);
 		const glyphs = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-		assert.deepEqual(glyphs, ["a", "9", "80", "101"]);
+		assert.deepEqual(glyphs, ["a", "0x1000", "9", "0x1004", "80", "0x1008", "101"]);
 		const blocks = [...svg.matchAll(/<g class="mp-cell mp-cell--int"><rect[^>]*width="(\d+)"/g)].map((m) => m[1]);
 		assert.deepEqual(blocks, ["144", "144", "144"]);
 	});
@@ -366,8 +367,28 @@ obj.s[1] = 'o';
 obj.s[2] = 'n';
 obj.s[3] = '\\n';`));
 		const glyphs = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-		assert.deepEqual(glyphs, ["obj[]", "B", "o", "n", "\\n", "obj", "3", "0x1040"]);
+		assert.deepEqual(glyphs, [
+			"0x1040", "B", "0x1041", "o", "0x1042", "n", "0x1043", "\\n",
+			"obj", "0x1000", "3", ".length", "0x1004", "0x1040", ".s",
+		]);
 		assert.equal((svg.match(/mp-arrow/g) ?? []).length, 1);
+	});
+
+	it("shows addresses at the top of cells", () => {
+		const svg = renderSVG(parseCode("int a[2];"));
+		const addresses = [...svg.matchAll(/<text class="mp-address"[^>]*y="(\d+)"[^>]*>([^<]*)<\/text>/g)];
+		assert.deepEqual(addresses.map((m) => m[2]), ["0x1000", "0x1004"]);
+		const glyphs = [...svg.matchAll(/<text class="mp-glyph"[^>]*y="(\d+)"/g)].map((m) => Number(m[1]));
+		assert.ok(addresses.every((m) => Number(m[1]) < glyphs[0]));
+	});
+
+	it("adds struct field names below cells only when they fit", () => {
+		const svg = renderSVG(parseCode("struct pair { int first; int second; }\nstruct pair p;"));
+		const fields = [...svg.matchAll(/<text class="mp-field"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+		assert.deepEqual(fields, [".first", ".second"]);
+		const narrow = renderSVG(parseCode("struct blob { char tag[3]; int n; }\nstruct blob b;"));
+		const narrowFields = [...narrow.matchAll(/<text class="mp-field"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+		assert.deepEqual(narrowFields, [".n"]);
 	});
 
 	it("describes itself for assistive technology", () => {

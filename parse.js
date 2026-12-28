@@ -546,7 +546,7 @@ class Interpreter {
 		return null;
 	}
 
-	applyPointerInit(cell, expr, label) {
+	applyPointerInit(cell, expr) {
 		if (cell.kind !== "pointer") return;
 		if (expr.kind === "string") {
 			const obj = this.addObject(arrayOf(CHAR_TYPE, expr.bytes.length + 1), null, "literal");
@@ -556,7 +556,7 @@ class Interpreter {
 		}
 		if (expr.kind === "malloc") {
 			const type = expr.type ?? arrayOf(CHAR_TYPE, Math.max(0, expr.size));
-			const obj = this.addObject(type, expr.type === null && label !== null ? `${label}[]` : null, "malloc");
+			const obj = this.addObject(type, null, "malloc");
 			this.setPointer(cell, obj.id, 0);
 			return;
 		}
@@ -613,7 +613,7 @@ class Interpreter {
 		}
 		if (type.kind === "pointer") {
 			const cell = makeCells(type)[0];
-			this.applyPointerInit(cell, expr, name);
+			this.applyPointerInit(cell, expr);
 			const obj = this.addObject(type, name, "variable");
 			obj.cells[0] = cell;
 			this.variables.set(name, { objectId: obj.id, cellIndex: 0 });
@@ -687,7 +687,7 @@ class Interpreter {
 			return j;
 		}
 		const cell = this.objects[target.objectId].cells[target.cellIndex];
-		if (cell?.kind === "pointer") this.applyPointerInit(cell, res.expr, parsed.ref.base);
+		if (cell?.kind === "pointer") this.applyPointerInit(cell, res.expr);
 		else if (cell !== undefined) this.applyValueInit(this.objects[target.objectId], target.cellIndex, res.expr);
 		return j;
 	}

@@ -10,11 +10,12 @@
 
 const DEFAULT_SIZES = {
 	unit: 36,
-	cellHeight: 36,
+	cellHeight: 48,
 	arrow: 46,
 	arrowHead: 10,
 	groupGap: 30,
 	nameGap: 16,
+	fieldGap: 18,
 	padding: 14,
 };
 
@@ -101,6 +102,18 @@ function typeName(type) {
 
 function labelWidth(name) {
 	return name.length * 9 + 4;
+}
+
+function fieldText(field) {
+	return `.${field}`;
+}
+
+function fieldFits(field, width) {
+	return field !== null && fieldText(field).length * 6.6 <= width / 2 - 10;
+}
+
+function addressFontSize(address, width) {
+	return Math.min(9, Math.max(5, (width - 4) / (address.length * 0.62)));
 }
 
 /** Plain-language summary, used as the accessible name of the diagram. */
@@ -291,6 +304,8 @@ export function layout(objects, options = {}) {
 					height: s.cellHeight,
 					address: objectAddress(obj, base, stride) + cellOffset(obj, cellIndex, 1),
 					text: displayCell(cell, list, base, stride),
+					addressText: `0x${(objectAddress(obj, base, stride) + cellOffset(obj, cellIndex, 1)).toString(16)}`,
+					field: cell.field ?? null,
 					isNul: cell.isNul,
 				};
 				offset += result.width;
@@ -370,7 +385,7 @@ export function layout(objects, options = {}) {
 		sizes: s,
 		groups,
 		width: canvasWidth,
-		height: bandY(0) + s.cellHeight + s.padding,
+		height: bandY(0) + s.cellHeight + s.padding + s.fieldGap,
 	};
 }
 
@@ -413,14 +428,20 @@ export function renderSVG(objects, options = {}) {
 			out.push(`<g class="${classes.join(" ")}">`);
 			out.push(rect(cell.x, cell.y, cell.width, cell.height, "mp-slot"));
 			out.push(
+				`<text class="mp-address" x="${cell.x + 3}" y="${cell.y + 13}" style="font-size:${addressFontSize(cell.addressText, cell.width)}px">${escapeXml(cell.addressText)}</text>`,
+			);
+			out.push(
 				label(
 					cell.x + cell.width / 2,
-					cell.y + cell.height / 2,
+					cell.y + cell.height - 12,
 					cell.text,
 					cell.cell.kind === "pointer" ? "mp-glyph mp-glyph--hex" : "mp-glyph",
 					"middle",
 				),
 			);
+			if (fieldFits(cell.field, cell.width)) {
+				out.push(label(cell.x + 6, cell.y + cell.height + 14, fieldText(cell.field), "mp-field", "start"));
+			}
 			if (cell.cell.kind === "pointer" && cell.cell.target !== null) {
 				const target = objects[cell.cell.target.id];
 				const address = targetAddress(objects, cell.cell.target, base, stride);

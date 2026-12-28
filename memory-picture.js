@@ -20,6 +20,7 @@ const STYLE = `
 		--mp-pointer-stroke: #4dabf7;
 		--mp-text: #212529;
 		--mp-ink: #495057;
+		--mp-muted: #adb5bd;
 		color: var(--mp-text);
 	}
 
@@ -61,6 +62,16 @@ const STYLE = `
 		font-size: 12px;
 	}
 
+	.mp-address,
+	.mp-field {
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		fill: var(--mp-muted);
+	}
+
+	.mp-field {
+		font-size: 11px;
+	}
+
 	.mp-name {
 		font-family: inherit;
 		font-size: 14px;
@@ -90,6 +101,7 @@ const STYLE = `
 			--mp-pointer-stroke: #339af0;
 			--mp-text: #f1f3f5;
 			--mp-ink: #adb5bd;
+			--mp-muted: #6c757d;
 		}
 	}
 `;

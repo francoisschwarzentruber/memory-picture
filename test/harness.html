@@ -33,6 +33,10 @@
 			const glyphs = [...el.shadowRoot.querySelectorAll(".mp-cell--char .mp-glyph")].map((n) => n.textContent);
 			check("glyphs", glyphs.join(""), "Bonjour\\0");
 			check("address inside pointer block", el.shadowRoot.querySelector(".mp-cell--pointer .mp-glyph").textContent, "0x1000");
+			const addresses = [...el.shadowRoot.querySelectorAll(".mp-address")];
+			check("every cell has an address", addresses.length, 9);
+			check("addresses are light gray", getComputedStyle(addresses[0]).fill, "rgb(173, 181, 189)");
+			check("address sits above the value", Number(addresses[0].getAttribute("y")) < Number(el.shadowRoot.querySelector(".mp-glyph").getAttribute("y")), true);
 
 			const box = svg.getBBox();
 			check("content fits the canvas horizontally", box.x >= 0 && box.x + box.width <= Number(svg.getAttribute("width")), true);
@@ -89,6 +93,8 @@
 			check("struct renders an int block and a pointer block", el.shadowRoot.querySelectorAll(".mp-cell--int").length + el.shadowRoot.querySelectorAll(".mp-cell--pointer").length, 2);
 			check("struct pointer points at the char row", el.shadowRoot.querySelectorAll(".mp-cell--char").length, 4);
 			check("struct has one arrow", el.shadowRoot.querySelectorAll(".mp-arrow").length, 1);
+			check("struct field labels", [...el.shadowRoot.querySelectorAll(".mp-field")].map((n) => n.textContent), [".length", ".s"]);
+			check("no obj[] label", [...el.shadowRoot.querySelectorAll(".mp-name")].map((n) => n.textContent), ["obj"]);
 
 			el.setAttribute("data-code", "foo();");
 			check("no literals or declarations renders nothing", el.shadowRoot.querySelector("svg"), null);
