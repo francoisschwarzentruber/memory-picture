@@ -1,23 +1,20 @@
 /**
- * Turns parsed literals into a stack of memory diagrams and serialises the
+ * Lays out parsed memory objects as rows of typed blocks and serialises the
  * result as an SVG string.
  *
- * Every literal becomes a row of one-byte cells. A literal that was assigned
- * to a named variable also gets a pointer slot drawn underneath, connected to
- * the *first* byte by an arrow, mirroring the sketch in the README.
+ * Block widths are proportional to their size in bytes (char = 1 unit,
+ * int = 4 units, pointer = 8 units). A pointer holds an address in its block
+ * and an arrow points up from its centre to the storage it references.
  */
 
 const DEFAULT_SIZES = {
-	cell: 36,
+	unit: 36,
 	cellHeight: 36,
-	pointerCell: 26,
-	pointerCellHeight: 26,
 	arrow: 46,
 	arrowHead: 10,
 	groupGap: 30,
 	nameGap: 16,
 	padding: 14,
-	pointerBytes: 4,
 };
 
 const CONTROL_LABELS = new Map([
@@ -58,88 +55,202 @@ export function toPointerBytes(address, count) {
 	return bytes;
 }
 
+function cellOffset(object, cellIndex, unit) {
+	let offset = 0;
+	for (let k = 0; k < cellIndex && k < object.cells.length; k++) offset += object.cells[k].size * unit;
+	return offset;
+}
+
+function cellCentre(object, cellIndex, unit) {
+	const cell = object.cells[cellIndex] ?? object.cells[0];
+	return cellOffset(object, cellIndex, unit) + (cell ? (cell.size * unit) / 2 : 0);
+}
+
+function objectAddress(object, base, stride) {
+	return base + object.id * stride;
+}
+
+function targetAddress(objects, target, base, stride) {
+	const obj = objects[target.id];
+	if (obj === undefined) return null;
+	return objectAddress(obj, base, stride) + cellOffset(obj, target.cellIndex, 1);
+}
+
+function displayCell(cell, objects, base, stride) {
+	if (!cell.initialized) return "?";
+	if (cell.kind === "pointer") {
+		if (cell.target === null) return "0x0";
+		const address = targetAddress(objects, cell.target, base, stride);
+		return address === null ? "?" : `0x${address.toString(16)}`;
+	}
+	if (cell.kind === "char") return displayByte(cell.value);
+	return String(cell.value);
+}
+
+function typeName(type) {
+	if (type.kind === "struct") return `struct ${type.name ?? "?"}`;
+	if (type.kind === "array") return `array of ${type.count} ${typeName(type.element)}`;
+	if (type.kind === "pointer") return `pointer to ${typeName(type.target)}`;
+	return type.name ?? type.kind;
+}
+
 /** Plain-language summary, used as the accessible name of the diagram. */
-export function describe(blocks) {
-	return blocks
-		.map((block) => {
-			const isChar = block.kind === "char";
-			const bytes = block.bytes.length;
+export function describe(objects, options = {}) {
+	const base = options.baseAddress ?? 0x1000;
+	const stride = options.addressStride ?? 0x40;
+	return objects
+		.map((obj) => {
+			const bytes = obj.type.size;
 			const unit = bytes === 1 ? "byte" : "bytes";
-			const what = block.isArray ? "contiguous array storage" : isChar ? "character constant" : "string with terminating NUL";
-			const subject =
-				block.name === null ? "an anonymous literal" : block.isArray ? `the array ${block.name}` : `the value bound to ${block.name}`;
-			return `${subject} occupies ${bytes} ${unit} (${what})`;
+			const subject = obj.name === null ? "anonymous storage" : `the ${typeName(obj.type)} ${obj.name}`;
+			const pointer = obj.cells.find((cell) => cell.kind === "pointer" && cell.target !== null);
+			const address = pointer === undefined ? null : targetAddress(objects, pointer.target, base, stride);
+			const suffix = address === null ? "" : ` pointing at 0x${address.toString(16)}`;
+			return `${subject} occupies ${bytes} ${unit}${suffix}`;
 		})
 		.join("; ");
 }
 
 /**
- * Computes absolute coordinates for every group. Pure: no DOM, no strings.
+ * Computes absolute coordinates for every block and arrow. Pure: no DOM, no strings.
  */
-export function layout(blocks, options = {}) {
-	const s = { ...DEFAULT_SIZES, ...options };
+export function layout(objects, options = {}) {
+	const s = { ...DEFAULT_SIZES, ...options.sizes };
+	const base = options.baseAddress ?? 0x1000;
+	const stride = options.addressStride ?? 0x40;
+	const list = objects ?? [];
+
+	if (list.length === 0) {
+		return { sizes: s, groups: [], width: s.padding * 2, height: s.padding * 2 };
+	}
+
+	const edges = [];
+	const incoming = new Set();
+	const outgoing = new Map();
+	for (const obj of list) {
+		for (const [cellIndex, cell] of obj.cells.entries()) {
+			if (cell.kind === "pointer" && cell.target !== null && list[cell.target.id] !== undefined) {
+				const edge = {
+					fromId: obj.id,
+					pointerCellIndex: cellIndex,
+					toId: cell.target.id,
+					targetCellIndex: cell.target.cellIndex,
+				};
+				edges.push(edge);
+				incoming.add(edge.toId);
+				if (!outgoing.has(edge.fromId)) outgoing.set(edge.fromId, []);
+				outgoing.get(edge.fromId).push(edge);
+			}
+		}
+	}
+
+	const depth = new Array(list.length).fill(0);
+	for (let pass = 0; pass < list.length; pass++) {
+		let changed = false;
+		for (const edge of edges) {
+			const next = depth[edge.fromId] + 1;
+			if (next > depth[edge.toId] && next <= list.length) {
+				depth[edge.toId] = next;
+				changed = true;
+			}
+		}
+		if (!changed) break;
+	}
+	const order = list.map((_, id) => id).sort((a, b) => depth[b] - depth[a] || a - b);
+
+	const x = new Array(list.length).fill(null);
+	const propagate = (id, startX) => {
+		x[id] = startX;
+		const queue = [id];
+		while (queue.length > 0) {
+			const from = queue.shift();
+			for (const edge of outgoing.get(from) ?? []) {
+				if (x[edge.toId] !== null) continue;
+				x[edge.toId] = x[from] + cellCentre(list[from], edge.pointerCellIndex, s.unit) - cellCentre(list[edge.toId], edge.targetCellIndex, s.unit);
+				queue.push(edge.toId);
+			}
+		}
+	};
+	for (const id of order) if (!incoming.has(id)) propagate(id, 0);
+	for (const id of order) if (x[id] === null) propagate(id, 0);
+
+	const shift = s.padding - Math.min(...x);
+	const rowX = x.map((value) => value + shift);
+	const rowY = new Array(list.length).fill(0);
 	const groups = [];
 
+	const rowGap = s.arrow + s.nameGap;
 	let y = s.padding;
 	let width = 0;
+	let bottom = y;
 
-	for (const [index, block] of blocks.entries()) {
-		const isChar = block.kind === "char";
-		// A character constant is a value, not an address: no pointer slot.
-		const showPointer = block.name !== null && !isChar;
-
-		const memoryWidth = block.bytes.length * s.cell;
-		const pointerWidth = s.pointerBytes * s.pointerCell;
-		// Centre the pointer slot on the first byte so the arrow stays vertical,
-		// letting the slot overhang the row to the left when it is the wider one.
-		const shift = showPointer ? Math.max(0, pointerWidth / 2 - s.cell / 2) : 0;
-		// A lone character constant is a value: its name sits above the cell.
-		// A merged span of indexed writes is a contiguous array: its name sits
-		// below the row, with no pointer slot in between.
-		const labelAbove = block.name !== null && isChar && !block.isArray;
-		const labelBelow = block.name !== null && isChar && block.isArray;
+	for (const id of order) {
+		const obj = list[id];
+		const x0 = rowX[id];
+		const rowWidth = obj.cells.reduce((total, cell) => total + cell.size, 0) * s.unit;
+		const hasIncoming = incoming.has(id);
+		const labelAbove = obj.name !== null && !hasIncoming && obj.origin === "declaration" && obj.cells.length === 1 && obj.cells[0].kind === "char";
+		const labelBelow = obj.name !== null && !hasIncoming && !labelAbove;
 		const top = y + (labelAbove ? s.nameGap : 0);
-		const pointerTop = top + s.cellHeight + s.arrow;
-		const rowBottom = top + s.cellHeight;
-		const nameBaseline = showPointer
-			? pointerTop + s.pointerCellHeight + s.nameGap
-			: labelBelow
-				? rowBottom + s.nameGap
-				: rowBottom;
+		rowY[id] = top;
 
-		groups.push({
-			index,
-			bytes: block.bytes,
-			name: block.name,
-			isArray: block.isArray,
-			isChar,
-			terminated: block.terminated,
-			showPointer,
-			labelAbove,
-			labelBelow,
-			x: shift,
-			y: top,
-			labelBaseline: y + s.nameGap,
-			arrowTop: top + s.cellHeight,
-			arrowBottom: pointerTop,
-			pointerX: s.cell / 2 - pointerWidth / 2 + shift,
-			pointerY: pointerTop,
-			pointerWidth,
-			nameBaseline,
+		let offset = 0;
+		const cells = obj.cells.map((cell, cellIndex) => {
+			const cellX = x0 + offset;
+			const result = {
+				cell,
+				x: cellX,
+				y: top,
+				width: cell.size * s.unit,
+				height: s.cellHeight,
+				address: objectAddress(obj, base, stride) + cellOffset(obj, cellIndex, 1),
+				text: displayCell(cell, list, base, stride),
+				isNul: cell.isNul,
+			};
+			offset += result.width;
+			return result;
 		});
 
-		const groupWidth = showPointer
-			? Math.max(memoryWidth + shift, pointerWidth + shift)
-			: memoryWidth + shift;
-		width = Math.max(width, groupWidth);
-		y = groups[groups.length - 1].nameBaseline + 4 + s.groupGap;
+		const name = obj.origin === "decay" && obj.name !== null ? `&${obj.name}[0]` : obj.name;
+		groups.push({
+			index: id,
+			object: obj,
+			x: x0,
+			y: top,
+			width: rowWidth,
+			height: s.cellHeight,
+			cells,
+			arrows: [],
+			name,
+			labelAbove,
+			labelBelow,
+			labelBaseline: y + s.nameGap,
+			nameBaseline: top + s.cellHeight + s.nameGap,
+		});
+
+		width = Math.max(width, x0 + rowWidth);
+		bottom = Math.max(bottom, top + s.cellHeight + (labelBelow || labelAbove ? s.nameGap : 0));
+		y = top + s.cellHeight + rowGap;
+	}
+
+	for (const edge of edges) {
+		const from = groups.find((g) => g.index === edge.fromId);
+		const to = groups.find((g) => g.index === edge.toId);
+		if (!from || !to) continue;
+		from.arrows.push({
+			cx: rowX[edge.fromId] + cellCentre(list[edge.fromId], edge.pointerCellIndex, s.unit),
+			tipY: to.y + s.cellHeight,
+			tailY: from.y,
+			toId: edge.toId,
+			toCellIndex: edge.targetCellIndex,
+		});
 	}
 
 	return {
 		sizes: s,
 		groups,
-		width: width + s.padding * 2,
-		height: Math.max(0, y - s.groupGap - 4) + s.padding,
+		width: width + s.padding,
+		height: bottom + s.padding,
 	};
 }
 
@@ -153,80 +264,65 @@ function label(x, y, content, className, anchor) {
 }
 
 /**
- * @param {ReturnType<typeof import("./parse.js").parseCode>} blocks
+ * @param {ReturnType<typeof import("./parse.js").parseCode>} objects
  * @param {{baseAddress?: number, addressStride?: number, sizes?: object}} [options]
  * @returns {string} an `<svg>` element, or "" when there is nothing to draw
  */
-export function renderSVG(blocks, options = {}) {
-	if (blocks.length === 0) return "";
+export function renderSVG(objects, options = {}) {
+	if (!objects || objects.length === 0) return "";
 
 	const base = options.baseAddress ?? 0x1000;
 	const stride = options.addressStride ?? 0x40;
-	const plan = layout(blocks, options.sizes);
+	const plan = layout(objects, options);
 	const s = plan.sizes;
 
 	const out = [
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${plan.width}" height="${plan.height}"` +
-			` viewBox="0 0 ${plan.width} ${plan.height}" role="img" aria-label="${escapeXml(describe(blocks))}">`,
+			` viewBox="0 0 ${plan.width} ${plan.height}" role="img" aria-label="${escapeXml(describe(objects, { baseAddress: base, addressStride: stride }))}">`,
 	];
 
 	for (const group of plan.groups) {
-		const address = base + group.index * stride;
-		const bytes = group.bytes;
-		const nulIndex = !group.isChar && group.terminated ? bytes.length - 1 : -1;
-
 		out.push(`<g class="mp-group">`);
 
-		// Lone character constant: the variable name sits above the cell.
 		if (group.labelAbove) {
 			out.push(label(group.x, group.labelBaseline, group.name, "mp-label"));
 		}
 
-		for (const [index, byte] of bytes.entries()) {
-			const isNul = index === nulIndex;
-			out.push(`<g class="mp-cell${isNul ? " mp-cell--nul" : ""}">`);
-			out.push(rect(group.x + index * s.cell, group.y, s.cell, s.cellHeight, "mp-slot"));
+		for (const cell of group.cells) {
+			const classes = ["mp-cell", `mp-cell--${cell.cell.kind}`];
+			if (cell.isNul) classes.push("mp-cell--nul");
+			out.push(`<g class="${classes.join(" ")}">`);
+			out.push(rect(cell.x, cell.y, cell.width, cell.height, "mp-slot"));
 			out.push(
 				label(
-					group.x + index * s.cell + s.cell / 2,
-					group.y + s.cellHeight / 2,
-					displayByte(byte),
-					"mp-glyph",
+					cell.x + cell.width / 2,
+					cell.y + cell.height / 2,
+					cell.text,
+					cell.cell.kind === "pointer" ? "mp-glyph mp-glyph--hex" : "mp-glyph",
 					"middle",
 				),
 			);
+			if (cell.cell.kind === "pointer" && cell.cell.target !== null) {
+				const target = objects[cell.cell.target.id];
+				const address = targetAddress(objects, cell.cell.target, base, stride);
+				if (target !== undefined && address !== null) {
+					out.push(`<title>${escapeXml(`points at 0x${address.toString(16)}`)}</title>`);
+				}
+			}
 			out.push("</g>");
 		}
 
-		// Contiguous indexed writes: the array name sits centred under the row.
 		if (group.labelBelow) {
-			const centre = group.x + (bytes.length * s.cell) / 2;
-			out.push(label(centre, group.nameBaseline, `${group.name}[]`, "mp-name", "middle"));
+			out.push(label(group.x + group.width / 2, group.nameBaseline, group.name, "mp-name", "middle"));
 		}
 
-		if (group.showPointer) {
-			const cx = group.pointerX + group.pointerWidth / 2;
+		for (const arrow of group.arrows) {
 			const h = s.arrowHead;
 			out.push(
 				`<g class="mp-arrow">` +
-					`<path d="M ${cx} ${group.arrowTop} V ${group.arrowBottom} M ${cx - h} ${group.arrowTop + h} L ${cx} ${group.arrowTop} L ${cx + h} ${group.arrowTop + h}"></path>` +
+					`<path d="M ${arrow.cx} ${arrow.tipY} V ${arrow.tailY} M ${arrow.cx - h} ${arrow.tipY + h} L ${arrow.cx} ${arrow.tipY} L ${arrow.cx + h} ${arrow.tipY + h}"></path>` +
 					`</g>`,
 			);
-
-			out.push(`<g class="mp-pointer">`);
-			for (const [index, byte] of toPointerBytes(address, s.pointerBytes).entries()) {
-				const x = group.pointerX + index * s.pointerCell;
-				out.push(`<g class="mp-pointer-cell">`);
-				out.push(rect(x, group.pointerY, s.pointerCell, s.pointerCellHeight, "mp-slot"));
-				out.push(
-					label(x + s.pointerCell / 2, group.pointerY + s.pointerCellHeight / 2, byte.toString(16).padStart(2, "0"), "mp-glyph mp-glyph--hex", "middle"),
-				);
-				out.push("</g>");
-			}
-			out.push("</g>");
-
-			out.push(label(cx, group.nameBaseline, group.isArray ? `${group.name}[]` : group.name, "mp-name", "middle"));
-			out.push(`<title>${escapeXml(`${group.name} points at 0x${address.toString(16)}`)}</title>`);
 		}
 
 		out.push("</g>");

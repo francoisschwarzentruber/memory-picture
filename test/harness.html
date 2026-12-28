@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>harness</title>
+		<script type="module">
+			import "../memory-picture.js";
+
+			const results = [];
+			const check = (name, actual, expected) => {
+				const ok = JSON.stringify(actual) === JSON.stringify(expected);
+				results.push(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : ` got=${JSON.stringify(actual)} want=${JSON.stringify(expected)}`}`);
+			};
+
+			const el = document.createElement("memory-picture");
+			el.setAttribute("data-code", 'char* s = "Bonjour";');
+			document.body.append(el);
+
+			const svg = el.shadowRoot.querySelector("svg");
+			check("custom element upgraded", el instanceof customElements.get("memory-picture"), true);
+			check("svg rendered in shadow root", svg !== null, true);
+			check("char blocks", el.shadowRoot.querySelectorAll(".mp-cell--char").length, 8);
+			check("nul block marked", el.shadowRoot.querySelectorAll(".mp-cell--nul").length, 1);
+			check("pointer is one 8-byte block", el.shadowRoot.querySelectorAll(".mp-cell--pointer").length, 1);
+			check("pointer width is 8 units", el.shadowRoot.querySelector(".mp-cell--pointer .mp-slot").getAttribute("width"), "288");
+			check("name label", el.shadowRoot.querySelector(".mp-name").textContent, "s");
+
+			const glyphs = [...el.shadowRoot.querySelectorAll(".mp-cell--char .mp-glyph")].map((n) => n.textContent);
+			check("glyphs", glyphs.join(""), "Bonjour\\0");
+			check("address inside pointer block", el.shadowRoot.querySelector(".mp-cell--pointer .mp-glyph").textContent, "0x1000");
+
+			const box = svg.getBBox();
+			check("content fits the canvas horizontally", box.x >= 0 && box.x + box.width <= Number(svg.getAttribute("width")), true);
+			check("content fits the canvas vertically", box.y >= 0 && box.y + box.height <= Number(svg.getAttribute("height")), true);
+
+			// The arrow must be vertical and touch the first byte and the pointer slot.
+			const path = el.shadowRoot.querySelector(".mp-arrow path").getAttribute("d");
+			const [cx, top, bottom, leftX, leftY, apexX, apexY, rightX, rightY] = path.match(/-?\d+(?:\.\d+)?/g).map(Number);
+			check("arrow shaft is vertical", apexX === cx && top !== bottom, true);
+			check("arrowhead points up at the first byte", apexY === top && leftY > top && rightY > top, true);
+			check("arrowhead is symmetric", cx - leftX === rightX - cx, true);
+
+			const ctm = svg.getScreenCTM();
+			const toUser = (rect) => ({
+				top: (rect.top - ctm.f) / ctm.d,
+				bottom: (rect.bottom - ctm.f) / ctm.d,
+				left: (rect.left - ctm.e) / ctm.a,
+				right: (rect.right - ctm.e) / ctm.a,
+			});
+			const firstSlot = toUser(el.shadowRoot.querySelector(".mp-cell--char .mp-slot").getBoundingClientRect());
+			const pointerSlot = toUser(el.shadowRoot.querySelector(".mp-cell--pointer .mp-slot").getBoundingClientRect());
+			check("arrow tip is inside the first byte", cx >= firstSlot.left && cx <= firstSlot.right, true);
+			check("arrow tip sits on the byte row", top >= firstSlot.top && top <= firstSlot.bottom, true);
+			check("arrow lands on the pointer block", bottom >= pointerSlot.top && bottom <= pointerSlot.bottom, true);
+			check("arrow is centred over the pointer block", cx >= pointerSlot.left && cx <= pointerSlot.right, true);
+
+			// Responding to attribute changes.
+			el.setAttribute("data-code", "char c = 'x';");
+			check("re-renders on attribute change", el.shadowRoot.querySelectorAll(".mp-cell--char").length, 1);
+			check("char literal has no pointer block", el.shadowRoot.querySelectorAll(".mp-arrow").length, 0);
+
+			el.code = 'char* t = "ab"; char* u = "cde";';
+			check("code property drives a redraw", el.shadowRoot.querySelectorAll(".mp-group").length, 4);
+			check("property is read back", el.code, 'char* t = "ab"; char* u = "cde";');
+
+			// An int array is contiguous 4-byte blocks, never a pointer.
+			el.code = "int a[3];\na[0] = 9;\na[1] = 80;\na[2] = 101;";
+			check("int array is one group", el.shadowRoot.querySelectorAll(".mp-group").length, 1);
+			check("int array has three int blocks", el.shadowRoot.querySelectorAll(".mp-cell--int").length, 3);
+			check("int blocks are 4 units wide", [...el.shadowRoot.querySelectorAll(".mp-cell--int .mp-slot")].map((n) => n.getAttribute("width")), ["144", "144", "144"]);
+			check("int array values", [...el.shadowRoot.querySelectorAll(".mp-cell--int .mp-glyph")].map((n) => n.textContent), ["9", "80", "101"]);
+			check("int array draws no pointer arrow", el.shadowRoot.querySelectorAll(".mp-arrow").length, 0);
+			check("int array is labelled a", el.shadowRoot.querySelector(".mp-name").textContent, "a");
+
+			// Arrays decay into a pointer when passed to a call.
+			el.code = "int a[3];\nfoo(a);";
+			check("call decays the array into a pointer", el.shadowRoot.querySelectorAll(".mp-cell--pointer").length, 1);
+			check("decay pointer has an arrow", el.shadowRoot.querySelectorAll(".mp-arrow").length, 1);
+
+			// Struct with an int field and a pointer field.
+			el.code = "struct string { int length; char* s; }\nstruct string obj;\nobj.length = 3;\nobj.s = malloc(4);\nobj.s[0] = 'B';\nobj.s[1] = 'o';\nobj.s[2] = 'n';\nobj.s[3] = '\\n';";
+			check("struct renders an int block and a pointer block", el.shadowRoot.querySelectorAll(".mp-cell--int").length + el.shadowRoot.querySelectorAll(".mp-cell--pointer").length, 2);
+			check("struct pointer points at the char row", el.shadowRoot.querySelectorAll(".mp-cell--char").length, 4);
+			check("struct has one arrow", el.shadowRoot.querySelectorAll(".mp-arrow").length, 1);
+
+			el.setAttribute("data-code", "foo();");
+			check("no literals or declarations renders nothing", el.shadowRoot.querySelector("svg"), null);
+
+			el.setAttribute("data-code", 'char* s = "Bonjour";');
+			el.setAttribute("address-base", "0xdeadbeef");
+			check("address-base honoured", el.shadowRoot.querySelector(".mp-cell--pointer .mp-glyph").textContent, "0xdeadbeef");
+
+			el.remove();
+			el.setAttribute("data-code", 'char* s = "re";');
+			document.body.append(el);
+			check("draws on reconnect", el.shadowRoot.querySelectorAll(".mp-cell--char").length, 3);
+
+			const pre = document.createElement("pre");
+			pre.id = "results";
+			pre.textContent = results.join("\n");
+			document.body.append(pre);
+		</script>
+	</head>
+	<body></body>
+</html>

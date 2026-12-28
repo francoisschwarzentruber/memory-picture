@@ -1,9 +1,9 @@
 /**
  * <memory-picture data-code='char* s = "Bonjour";'></memory-picture>
  *
- * Renders the memory the string and character literals of a C snippet occupy.
- * Dependency-free custom element; attach a shadow root so page CSS cannot
- * reach the diagram.
+ * Renders the typed memory blocks a C snippet allocates, with pointers drawn
+ * as 8-byte blocks whose arrows point at their storage. Dependency-free custom
+ * element; attach a shadow root so page CSS cannot reach the diagram.
  */
 
 import { parseCode } from "./parse.js";
@@ -46,19 +46,19 @@ const STYLE = `
 		stroke: var(--mp-nul-stroke);
 	}
 
-	.mp-pointer-cell .mp-slot {
+	.mp-cell--pointer .mp-slot {
 		fill: var(--mp-pointer-fill);
 		stroke: var(--mp-pointer-stroke);
 	}
 
 	.mp-glyph {
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 13px;
+		font-size: 14px;
 	}
 
 	.mp-glyph--hex,
 	.mp-label {
-		font-size: 11px;
+		font-size: 12px;
 	}
 
 	.mp-name {

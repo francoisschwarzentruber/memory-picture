@@ -88,28 +88,26 @@ produces
 <memory-picture data-code='char* s = "Bonjour";'></memory-picture>
 ```
 
-Every string and character literal in the snippet becomes a row of
-one-byte cells; the row for a string literal ends with its terminating NUL.
-When a literal is assigned to a named variable (`char* s = "Bonjour";`), the
-diagram also draws a pointer slot underneath, connected to the first byte by
-an arrow, and labels it with that name.
+Memory is drawn as rows of typed blocks whose widths are proportional to their
+size: a `char` is a 1-byte block, an `int` a 4-byte block, and a pointer an
+8-byte block holding the address it points to. Pointers are drawn below their
+storage, connected to it by an arrow.
 
-Successive writes to the same indexed storage are honoured, so the second
-example above draws `obj.s[0] = 'B'`, `'o'`, `'n'`, `'\n'` as one contiguous
-4-byte row labelled `obj.s[]`, not four isolated cells:
+Arrays own contiguous storage of their element type and are **not** pointers:
+`int a[3]` is a row of three 4-byte int blocks, and `char s[8]` a row of eight
+1-byte char blocks. An array decays to an 8-byte pointer only when it is passed
+to a function call (`foo(a)`).
 
-```
-     ------------------
-     | B | o | n | \n |
-     ------------------
-          obj.s[]
-```
+Structs lay their fields out as consecutive blocks, so the second example above
+draws `obj` as a 4-byte `int` block holding `3` followed by an 8-byte pointer
+block whose arrow points up at the 4 char bytes written through `obj.s`.
 
-The component understands exactly this subset of C: string and character
-literals (including `\n`, `\t`, `\0`, `\xhh` and octal escapes), the name an
-identifier — or dotted member like `obj.s` — was initialised with, and
-consecutive indexed writes such as `obj.s[i] = 'c'`, which are merged into a
-single contiguous block. Comments and preprocessor directives are skipped,
+The component understands this subset of C: scalar, pointer, array and struct
+declarations; string and character literals (including `\n`, `\t`, `\0`, `\xhh`
+and octal escapes); `malloc` (including `sizeof`); assignments to variables,
+fields (`obj.length`, `s->length`) and elements (`a[i]`, `obj.s[i]`); taking the
+address of a variable or element (`&a[1]`); and function calls, where array
+arguments decay to pointers. Comments and preprocessor directives are skipped,
 and other statements are ignored.
 
 Attributes:
@@ -117,8 +115,8 @@ Attributes:
 | Attribute        | Meaning                                        | Default |
 | ---------------- | ---------------------------------------------- | ------- |
 | `data-code`      | The C snippet to diagram.                      | —       |
-| `address-base`   | First fake address shown in pointer slots (`0x...`). | `0x1000` |
-| `address-stride` | Gap between successive literal addresses (`0x...`). | `0x40`  |
+| `address-base`   | First fake address assigned to an allocation (`0x...`). | `0x1000` |
+| `address-stride` | Gap between successive allocation addresses (`0x...`). | `0x40`  |
 
 The `code` property is a view onto `data-code`, so `el.code = "…"`,
 `el.setAttribute("data-code", "…")` and the attribute are always in sync.
