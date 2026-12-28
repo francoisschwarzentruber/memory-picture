@@ -24,6 +24,11 @@
 			check("pointer is one 8-byte block", el.shadowRoot.querySelectorAll(".mp-cell--pointer").length, 1);
 			check("pointer width is 8 units", el.shadowRoot.querySelector(".mp-cell--pointer .mp-slot").getAttribute("width"), "288");
 			check("name label", el.shadowRoot.querySelector(".mp-name").textContent, "s");
+			const nameLabel = el.shadowRoot.querySelector(".mp-name");
+			const nameRow = el.shadowRoot.querySelector(".mp-cell--pointer .mp-slot");
+			check("name sits left of its block", Number(nameLabel.getAttribute("x")) < Number(nameRow.getAttribute("x")), true);
+			check("name is right-aligned", nameLabel.getAttribute("text-anchor"), "end");
+			check("name is vertically centred", Number(nameLabel.getAttribute("y")) - (Number(nameRow.getAttribute("y")) + Number(nameRow.getAttribute("height")) / 2), 5);
 
 			const glyphs = [...el.shadowRoot.querySelectorAll(".mp-cell--char .mp-glyph")].map((n) => n.textContent);
 			check("glyphs", glyphs.join(""), "Bonjour\\0");
@@ -62,6 +67,8 @@
 			el.code = 'char* t = "ab"; char* u = "cde";';
 			check("code property drives a redraw", el.shadowRoot.querySelectorAll(".mp-group").length, 4);
 			check("property is read back", el.code, 'char* t = "ab"; char* u = "cde";');
+			const shafts = [...el.shadowRoot.querySelectorAll(".mp-arrow path")].map((p) => Number(p.getAttribute("d").match(/-?\d+(?:\.\d+)?/g)[0]));
+			check("independent arrows do not overlap", Math.abs(shafts[0] - shafts[1]) > 72, true);
 
 			// An int array is contiguous 4-byte blocks, never a pointer.
 			el.code = "int a[3];\na[0] = 9;\na[1] = 80;\na[2] = 101;";

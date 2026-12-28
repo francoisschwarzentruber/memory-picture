@@ -213,8 +213,11 @@ describe("layout", () => {
 		const plan = layout(parseCode("int a[3];\na[0] = 9;"));
 		const [group] = plan.groups;
 		assert.deepEqual(group.cells.map((c) => c.width), [144, 144, 144]);
-		assert.equal(group.cells[0].x, plan.sizes.padding);
-		assert.equal(group.cells[1].x, plan.sizes.padding + 144);
+		assert.equal(group.cells[0].x, group.x);
+		assert.equal(group.cells[1].x, group.x + 144);
+		assert.equal(group.cells[2].x, group.x + 288);
+		assert.equal(group.labelX, group.x - plan.sizes.nameGap);
+		assert.equal(group.labelY, group.y + plan.sizes.cellHeight / 2 + 5);
 	});
 
 	it("draws a pointer as a single 8-byte block with its target address", () => {
@@ -231,10 +234,13 @@ describe("layout", () => {
 		const pointer = plan.groups.find((g) => g.name === "s");
 		const literal = plan.groups.find((g) => g.name === null);
 		const [arrow] = pointer.arrows;
-		assert.equal(arrow.cx, pointer.cells[0].x + pointer.cells[0].width / 2);
-		assert.equal(arrow.cx, literal.cells[0].x + literal.cells[0].width / 2);
+		const centre = pointer.cells[0].x + pointer.cells[0].width / 2;
+		assert.equal(arrow.tailX, centre);
+		assert.equal(arrow.tipX, literal.cells[0].x + literal.cells[0].width / 2);
+		assert.equal(arrow.tipX, centre);
 		assert.equal(arrow.tipY, literal.y + plan.sizes.cellHeight);
 		assert.equal(arrow.tailY, pointer.y);
+		assert.equal(arrow.path, `M ${centre} ${arrow.tipY} V ${arrow.tailY} M ${centre - plan.sizes.arrowHead} ${arrow.tipY + plan.sizes.arrowHead} L ${centre} ${arrow.tipY} L ${centre + plan.sizes.arrowHead} ${arrow.tipY + plan.sizes.arrowHead}`);
 	});
 
 	it("puts pointees above their pointers", () => {
@@ -252,8 +258,9 @@ obj.s = malloc(4);
 obj.s[0] = 'B';`));
 		const [chars, struct] = plan.groups;
 		const [arrow] = struct.arrows;
-		assert.equal(arrow.cx, struct.cells[1].x + struct.cells[1].width / 2);
-		assert.equal(arrow.cx, chars.cells[0].x + chars.cells[0].width / 2);
+		assert.equal(arrow.tailX, struct.cells[1].x + struct.cells[1].width / 2);
+		assert.equal(arrow.tipX, chars.cells[0].x + chars.cells[0].width / 2);
+		assert.equal(arrow.tailX, arrow.tipX);
 		assert.equal(chars.y + chars.height, arrow.tipY);
 	});
 
@@ -275,7 +282,21 @@ obj.s[0] = 'B';`));
 		assert.equal(layout(parseCode("int a[3];")).groups[0].arrows.length, 0);
 		const [char] = layout(parseCode("char c = 'B';")).groups;
 		assert.equal(char.arrows.length, 0);
-		assert.equal(char.labelAbove, true);
+		const { nameGap, cellHeight } = layout(parseCode("int a[3];")).sizes;
+		assert.equal(char.labelX, char.x - nameGap);
+		assert.equal(char.labelY, char.y + cellHeight / 2 + 5);
+	});
+
+	it("places independent pointer graphs side by side with non-overlapping arrows", () => {
+		const plan = layout(parseCode('char* s = "Bonjour";\nchar* t = "ab";'));
+		const arrows = plan.groups.flatMap((g) => g.arrows);
+		assert.equal(arrows.length, 2);
+		assert.equal(arrows[0].tipX, arrows[0].tailX);
+		assert.equal(arrows[1].tipX, arrows[1].tailX);
+		assert.ok(Math.abs(arrows[0].tipX - arrows[1].tipX) > 36 * 2);
+		for (const arrow of arrows) {
+			assert.ok(arrow.path.includes(`M ${arrow.tipX} ${arrow.tipY} V ${arrow.tailY}`));
+		}
 	});
 
 	it("returns an empty plan for empty input", () => {
@@ -329,7 +350,7 @@ describe("renderSVG", () => {
 		assert.equal((svg.match(/mp-arrow/g) ?? []).length, 0);
 		assert.equal((svg.match(/mp-cell--pointer/g) ?? []).length, 0);
 		const glyphs = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-		assert.deepEqual(glyphs, ["9", "80", "101", "a"]);
+		assert.deepEqual(glyphs, ["a", "9", "80", "101"]);
 		const blocks = [...svg.matchAll(/<g class="mp-cell mp-cell--int"><rect[^>]*width="(\d+)"/g)].map((m) => m[1]);
 		assert.deepEqual(blocks, ["144", "144", "144"]);
 	});
@@ -345,7 +366,7 @@ obj.s[1] = 'o';
 obj.s[2] = 'n';
 obj.s[3] = '\\n';`));
 		const glyphs = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-		assert.deepEqual(glyphs, ["B", "o", "n", "\\n", "3", "0x1040", "obj"]);
+		assert.deepEqual(glyphs, ["obj[]", "B", "o", "n", "\\n", "obj", "3", "0x1040"]);
 		assert.equal((svg.match(/mp-arrow/g) ?? []).length, 1);
 	});
 
